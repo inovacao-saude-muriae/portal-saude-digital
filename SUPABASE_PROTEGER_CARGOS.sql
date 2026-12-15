@@ -187,4 +187,7 @@ select tgname as trigger, tgenabled
  where c.relname = 'profiles' and not t.tgisinternal;
 
 -- 6.4 Nenhum perfil mudou de cargo:
-select cargo, count(*) from public.profiles group by 1 order by 1;
+select cargo, count(*) as total
+  from public.profiles
+ group by cargo
+ order by cargo;

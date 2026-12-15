@@ -103,5 +103,11 @@ select 'DEPOIS - trigger' as etapa, tgname as trigger, tgenabled
   from pg_trigger t join pg_class c on c.oid = t.tgrelid
  where c.relname = 'profiles' and not t.tgisinternal;
 
-select 'DEPOIS - cargos existentes (nada deve ter mudado)' as etapa, cargo, count(*)
-  from public.profiles group by 1 order by 1;
+-- (GROUP BY explícito por cargo: o SQL Editor do Supabase não aceita a
+--  referência por posição/alias em todos os casos)
+select 'DEPOIS - cargos existentes (nada deve ter mudado)' as etapa,
+       cargo,
+       count(*) as total
+  from public.profiles
+ group by cargo
+ order by cargo;
