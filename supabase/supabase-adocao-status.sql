@@ -267,7 +267,7 @@ begin
   select coalesce(a.status_adocao, 'disponivel'), a.nome
     into v_status_anterior, v_nome
     from public.ccz_animais a
-   where a.id = p_animal_id
+   where a.id::text = p_animal_id
      for update;
 
   if not found then
@@ -286,7 +286,7 @@ begin
          data_adocao   = case when v_status = 'adotado' then now() else null end,
          adotado_por   = case when v_status = 'adotado' then v_usuario_id else null end,
          status_alterado_em = now()
-   where id = p_animal_id;
+   where id::text = p_animal_id;
 
   select coalesce(p.nome, p.email, 'Usuário')
     into v_usuario_nome
@@ -358,7 +358,7 @@ begin
   select coalesce(a.status_adocao, 'disponivel')
     into v_status_adocao
     from public.ccz_animais a
-   where a.id = p_animal_id
+   where a.id::text = p_animal_id
      for update;
 
   if not found then
