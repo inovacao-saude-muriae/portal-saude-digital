@@ -99,7 +99,13 @@ checar('A rota PATCH não aceita id de usuário vindo do corpo (usuário vem da 
   !/body\.(usuario|usuario_id|adotado_por|userId)/.test(fonteRotaAnimais))
 
 checar('A rota PATCH grava o status pela função do banco (transação), não por update solto',
-  fonteRotaAnimais.includes("rpc('ccz_alterar_status_adocao'"))
+  /rpc\(\s*\n?\s*'ccz_alterar_status_adocao'/.test(fonteRotaAnimais))
+
+checar('A rota PATCH chama a função com a sessão do funcionário (auth.uid() identificado)',
+  /clienteFuncionario\.rpc\(\s*\n?\s*'ccz_alterar_status_adocao'/.test(fonteRotaAnimais))
+
+checar('A rota PATCH não devolve 401 quando a função responde NAO_AUTENTICADO',
+  !/case 'NAO_AUTENTICADO':\s*\n\s*return respostaErro\(401/.test(fonteRotaAnimais))
 
 checar('A rota de solicitações abre o registro pela função do banco (transação)',
   (await readFile(new URL('src/app/api/adocao-solicitacoes/route.js', raiz), 'utf8'))

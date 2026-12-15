@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
 import { exigirAdministrador } from '@/lib/authAdmin'
+import { createClient } from '@supabase/supabase-js'
 
 /**
  * ANIMAIS DO CCZ
@@ -222,8 +223,14 @@ export async function POST(request) {
 // PATCH — alterar status de adoção (administrativo, atômico)
 // ---------------------------------------------------------------------------
 export async function PATCH(request) {
-  const { erro } = await exigirAdministrador(request)
+  // A sessão é validada UMA vez aqui. O token do funcionário segue junto na
+  // chamada da função do banco: é ele que faz auth.uid() identificar quem
+  // marcou a adoção (adotado_por e o histórico). Sem repassar o token, a
+  // função receberia a sessão do service_role e responderia NAO_AUTENTICADO.
+  const { usuario, erro } = await exigirAdministrador(request)
   if (erro) return erro
+
+  const tokenFuncionario = lerToken(request)
 
   try {
     const body = await request.json()
@@ -236,16 +243,28 @@ export async function PATCH(request) {
       return respostaErro(400, "Status inválido. Use 'adotado' ou 'disponivel'.")
     }
 
-    const admin = getSupabaseAdmin()
-
     // Uma única chamada: a função do banco trava a linha do animal, valida a
     // transição, atualiza o status e grava o histórico na mesma transação.
     // Se qualquer passo falhar, NADA é consolidado.
-    const { data: resultado, error: erroRpc } = await admin.rpc('ccz_alterar_status_adocao', {
-      p_animal_id: id,
-      p_novo_status: novoStatus,
-      p_motivo: motivo
-    })
+    //
+    // A função usa auth.uid(): quem chama precisa ser o PRÓPRIO funcionário.
+    // O cliente é criado com a chave pública e a sessão do funcionário (o
+    // cliente de serviço ignora o Authorization e a função responderia
+    // "Sessão não identificada"). A autorização do cargo já foi conferida
+    // acima, por exigirAdministrador.
+    const clienteFuncionario = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+      {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { headers: { Authorization: `Bearer ${tokenFuncionario}` } }
+      }
+    )
+
+    const { data: resultado, error: erroRpc } = await clienteFuncionario.rpc(
+      'ccz_alterar_status_adocao',
+      { p_animal_id: id, p_novo_status: novoStatus, p_motivo: motivo }
+    )
 
     if (erroRpc) {
       console.error('Erro na função ccz_alterar_status_adocao:', erroRpc)
@@ -267,7 +286,11 @@ export async function PATCH(request) {
         case 'STATUS_INVALIDO':
           return respostaErro(400, "Status inválido. Use 'adotado' ou 'disponivel'.")
         case 'NAO_AUTENTICADO':
-          return respostaErro(401, 'Autenticação necessária.')
+          // A sessão foi validada antes da chamada: chegar aqui significa que
+          // a identidade não foi repassada à função do banco. É erro do
+          // servidor, não sessão do usuário — não pode virar 401 na tela.
+          console.error('ccz_alterar_status_adocao não recebeu a identidade do funcionário.')
+          return respostaErro(500, 'Não foi possível registrar a operação. Tente novamente.')
         case 'SEM_PERMISSAO':
           return respostaErro(403, 'Seu usuário não tem permissão para esta operação.')
         default:
@@ -276,6 +299,7 @@ export async function PATCH(request) {
     }
 
     // Estado final para a tela (o histórico já está gravado).
+    const admin = getSupabaseAdmin()
     const { data: animal } = await admin
       .from('ccz_animais')
       .select('*')

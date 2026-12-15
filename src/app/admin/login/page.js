@@ -87,6 +87,14 @@ export default function AdminLoginPage() {
         .maybeSingle();
 
       // Salva os dados na sessão
+      // Sem sessão válida não há painel: o token abaixo alimenta o cabeçalho
+      // Authorization das rotas administrativas.
+      if (!authData.session?.access_token) {
+        setErro('Não foi possível iniciar a sessão. Tente novamente.');
+        setCarregando(false);
+        return;
+      }
+
       localStorage.setItem('auth_token', authData.session.access_token);
       localStorage.setItem('user_info', JSON.stringify({
         id: authData.user.id,

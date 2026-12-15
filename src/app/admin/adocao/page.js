@@ -106,6 +106,21 @@ export default function AdminAdocaoPage() {
     }
   }, [router, notificar]);
 
+  // SESSÃO REALMENTE EXPIRADA (só a API pode dizer isso: HTTP 401 na rota
+  // administrativa). Limpa o que o login gravou e volta para a tela de entrada.
+  const encerrarSessaoExpirada = async () => {
+    notificar('erro', 'Sua sessão expirou. Entre novamente para continuar.');
+    try {
+      await supabase.auth.signOut();
+    } catch (e) {
+      console.error('Erro ao encerrar sessão:', e);
+    }
+    localStorage.removeItem('auth_token');
+    localStorage.removeItem('user_info');
+    window.dispatchEvent(new Event('auth-changed'));
+    router.push('/admin/login');
+  };
+
   // 2. CARREGAMENTO INICIAL DOS ANIMAIS
   //    Usa a API administrativa (com token): devolve TODOS os status.
   useEffect(() => {
@@ -302,8 +317,7 @@ export default function AdminAdocaoPage() {
       const data = await res.json();
 
       if (res.status === 401) {
-        notificar('erro', 'Sua sessão expirou. Entre novamente para continuar.');
-        router.push('/admin/login');
+        await encerrarSessaoExpirada();
         return;
       }
       if (!res.ok || data.status !== 'success') {
@@ -389,11 +403,12 @@ export default function AdminAdocaoPage() {
       const data = await res.json();
 
       if (res.status === 401) {
-        notificar('erro', 'Sua sessão expirou. Entre novamente para continuar.');
-        router.push('/admin/login');
+        await encerrarSessaoExpirada();
         return;
       }
       if (!res.ok || data.status !== 'success') {
+        // 403 é cargo sem permissão; 500 é falha do servidor. Nenhum dos dois
+        // é sessão expirada: a tela permanece e a mensagem vem da API.
         throw new Error(data.message || 'Erro ao alterar o status de adoção.');
       }
 
