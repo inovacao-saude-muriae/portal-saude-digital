@@ -14,7 +14,9 @@ import {
   FileDown
 } from 'lucide-react';
 import { API_CONFIG, buildApiUrl } from '@/lib/config';
+import { cabecalhosAdmin } from '@/lib/sessaoAdmin';
 import { gerarPdfTermoAdocao } from '@/lib/termoAdocao';
+import { CARGOS_CCZ } from '@/lib/authAdmin';
 import { useUI } from '@/components/UIFeedback';
 import styles from './AdminSolicitacoes.module.css';
 
@@ -50,7 +52,8 @@ export default function AdminSolicitacoesAdocaoPage() {
       try {
         const user = JSON.parse(savedUser);
         const cargo = user?.cargo ? user.cargo.toLowerCase() : 'admin';
-        const cargosPermitidos = ['admin', 'master', 'gestor', 'ccz', 'zoonoses', 'veterinario'];
+        // Checagem de tela; a autorização real é feita no servidor.
+        const cargosPermitidos = CARGOS_CCZ;
         if (!cargosPermitidos.includes(cargo)) {
           notificar('erro', 'Acesso negado: você não possui permissão para acessar o módulo do CCZ.');
           router.push('/admin');
@@ -69,8 +72,14 @@ export default function AdminSolicitacoesAdocaoPage() {
       setCarregando(true);
       try {
         const [resSol, resAni] = await Promise.all([
-          fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ADOCAO_SOLICITACOES, { _t: Date.now() })),
-          fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { _t: Date.now() }))
+          fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ADOCAO_SOLICITACOES, { _t: Date.now() }), {
+            headers: cabecalhosAdmin(),
+            cache: 'no-store'
+          }),
+          fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { admin: 1, _t: Date.now() }), {
+            headers: cabecalhosAdmin(),
+            cache: 'no-store'
+          })
         ]);
         const dataSol = await resSol.json();
         const dataAni = await resAni.json();
@@ -103,7 +112,8 @@ export default function AdminSolicitacoesAdocaoPage() {
     setRemovendoId(id);
     try {
       const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ADOCAO_SOLICITACOES, { id }), {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: cabecalhosAdmin()
       });
       const data = await res.json();
       if (data.status === 'success') {
@@ -239,7 +249,10 @@ export default function AdminSolicitacoesAdocaoPage() {
                       // 2. Se não achou (lista ainda vazia), busca direto pela API por ID
                       if (!animal && s.animal_id) {
                         try {
-                          const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { id: s.animal_id }));
+                          const res = await fetch(
+                            buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { id: s.animal_id }),
+                            { headers: cabecalhosAdmin(), cache: 'no-store' }
+                          );
                           const data = await res.json();
                           if (data.status === 'success' && data.animal) {
                             animal = data.animal;

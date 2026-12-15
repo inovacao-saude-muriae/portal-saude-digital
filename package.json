@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:adocao": "node scripts/testes/adocao-status.mjs",
+    "test:adocao:unit": "node scripts/testes/adocao-unitarios.mjs",
+    "test:adocao:seguranca": "node scripts/testes/adocao-seguranca.mjs",
+    "test:adocao:real": "node scripts/testes/adocao-supabase-real.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.109.0",

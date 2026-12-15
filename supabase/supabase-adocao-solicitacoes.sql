@@ -27,9 +27,16 @@ create index if not exists idx_adocao_solicitacoes_created_at
 
 -- ---------------------------------------------------------------------------
 -- POLÍTICAS RLS
--- Leitura e escrita liberadas para a chave pública (mesmo modelo das demais
--- tabelas do projeto). O INSERT vem do formulário público; a leitura é usada
--- pelo painel administrativo.
+-- ATENÇÃO: a partir da migração do módulo de adoção
+-- (supabase/supabase-adocao-status.sql), esta tabela guarda dados pessoais
+-- (nome, CPF, telefone, endereço) e NÃO tem mais leitura nem escrita direta
+-- pela chave pública:
+--   • abrir solicitação → função public.ccz_abrir_solicitacao_adocao(...)
+--     (chamada pela API do portal, no servidor);
+--   • listar/excluir → somente usuário autenticado com cargo autorizado
+--     (função public.ccz_usuario_autorizado()).
+-- As linhas DROP abaixo removem as permissões públicas antigas. Não recrie as
+-- políticas "for select using (true)".
 -- ---------------------------------------------------------------------------
 alter table public.adocao_solicitacoes enable row level security;
 
@@ -37,12 +44,3 @@ drop policy if exists "adocao_solicitacoes_select" on public.adocao_solicitacoes
 drop policy if exists "adocao_solicitacoes_insert" on public.adocao_solicitacoes;
 drop policy if exists "adocao_solicitacoes_update" on public.adocao_solicitacoes;
 drop policy if exists "adocao_solicitacoes_delete" on public.adocao_solicitacoes;
-
-create policy "adocao_solicitacoes_select" on public.adocao_solicitacoes
-  for select using (true);
-create policy "adocao_solicitacoes_insert" on public.adocao_solicitacoes
-  for insert with check (true);
-create policy "adocao_solicitacoes_update" on public.adocao_solicitacoes
-  for update using (true);
-create policy "adocao_solicitacoes_delete" on public.adocao_solicitacoes
-  for delete using (true);

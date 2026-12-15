@@ -1,0 +1,123 @@
+{
+  "geradoEm": "2026-12-14T21:17:20.395Z",
+  "portalPublicoAntes": {
+    "titulo": "Portal Saúde Digital Muriaé",
+    "nomes": [
+      "Nina",
+      "Bidu",
+      "Mimi",
+      "Thor",
+      "Luna"
+    ]
+  },
+  "portalPublicoDepois": [
+    "Bidu",
+    "Mimi",
+    "Thor",
+    "Luna"
+  ],
+  "portalPublicoFinal": [
+    "Nina",
+    "Bidu",
+    "Mimi",
+    "Thor",
+    "Luna"
+  ],
+  "etapas": [
+    {
+      "etapa": "1",
+      "descricao": "Página pública com os animais disponíveis",
+      "dados": {
+        "titulo": "Portal Saúde Digital Muriaé",
+        "nomes": [
+          "Nina",
+          "Bidu",
+          "Mimi",
+          "Thor",
+          "Luna"
+        ]
+      }
+    },
+    {
+      "etapa": "2",
+      "descricao": "Login com usuário do CCZ",
+      "dados": {
+        "url": "/admin"
+      }
+    },
+    {
+      "etapa": "3",
+      "descricao": "Listagem administrativa antes da adoção",
+      "dados": {
+        "contadores": {
+          "todos": "5",
+          "disponiveis": "5",
+          "adotados": "0"
+        },
+        "temBotaoAdotar": true,
+        "animais": [
+          "CCZ-005Nina",
+          "CCZ-004Bidu",
+          "CCZ-003Mimi",
+          "CCZ-002Thor",
+          "CCZ-001Luna"
+        ]
+      }
+    },
+    {
+      "etapa": "4",
+      "descricao": "Clique em \"Marcar como adotado\" e confirmação",
+      "dados": {
+        "clicou": {
+          "ok": true,
+          "total": 5
+        },
+        "confirmou": {
+          "ok": true,
+          "texto": "Confirmar adoção"
+        },
+        "trechoConfirmacao": "📞 (32) 3696-3305\n📍 Av. Maestro Sansão\nOuvidoria\n|\nTransparência\n|\nCaio\nSair\nPrefeitura Municipal de Muriaé\nSecretaria de Saúde\nInício\nA Secretaria\nServiços\nNotícias\nEventos\nContatos\nGESTÃO CCZ\nControle de Animais para Adoção\n\nCadastre, edite, marque como adotado e acompanhe os peludinhos protegido"
+      }
+    },
+    {
+      "etapa": "5",
+      "descricao": "Contadores após a adoção",
+      "dados": {
+        "contadores": {
+          "todos": "5",
+          "disponiveis": "4",
+          "adotados": "1"
+        },
+        "temDisponibilizar": true,
+        "statusNaLista": [
+          "Adotado",
+          "Disponível para adoção",
+          "Disponível para adoção",
+          "Disponível para adoção",
+          "Disponível para adoção"
+        ]
+      }
+    },
+    {
+      "etapa": "6",
+      "descricao": "Persistência após recarregar e histórico",
+      "dados": {
+        "publicoAposRecarga": [
+          "Nina",
+          "Bidu",
+          "Mimi",
+          "Thor",
+          "Luna"
+        ],
+        "painelAposRecarga": {
+          "contadores": {
+            "todos": "5",
+            "disponiveis": "5",
+            "adotados": "0"
+          },
+          "temDisponibilizar": false
+        }
+      }
+    }
+  ]
+}

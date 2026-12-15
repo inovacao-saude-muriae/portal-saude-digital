@@ -562,8 +562,254 @@
   padding: 40px 20px;
 }
 
+/* ==========================================================
+   STATUS DE ADOÇÃO — INDICADORES, FILTROS, BADGES E AÇÕES
+   (mesma paleta do módulo: #008a83 principal, #64748b apoio)
+   ========================================================== */
+
+.indicadoresStatus {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.indicadorCard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.indicadorCard:hover {
+  border-color: #b8e0d9;
+}
+
+.indicadorNumero {
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.1;
+}
+
+.indicadorRotulo {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.indicadorDisponivel .indicadorNumero {
+  color: #008a83;
+}
+
+.indicadorAdotado .indicadorNumero {
+  color: #7c3aed;
+}
+
+.indicadorAtivo {
+  background-color: #e6f4f1;
+  border-color: #008a83;
+  box-shadow: inset 0 0 0 1px #008a83;
+}
+
+.filtroStatusRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.filtroStatusBtn {
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  padding: 6px 14px;
+  border-radius: 50px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.filtroStatusBtn:hover {
+  border-color: #b8e0d9;
+}
+
+.filtroStatusAtivo {
+  background-color: #008a83;
+  border-color: #008a83;
+  color: #ffffff;
+}
+
+.statusLinha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 50px;
+  border: 1px solid transparent;
+}
+
+.statusBadgeDisponivel {
+  background-color: #e6f4f1;
+  color: #00726c;
+  border-color: #b8e0d9;
+}
+
+.statusBadgeAdotado {
+  background-color: #f3e8ff;
+  color: #6b21a8;
+  border-color: #e9d5ff;
+}
+
+.statusData {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+/* Linha do animal adotado: destaque discreto, sem esconder o cadastro */
+.animalRowAdotado {
+  background-color: #faf7ff;
+  border-color: #e9d5ff;
+}
+
+.btnAdotar {
+  background-color: #e6f4f1;
+  color: #008a83;
+  border: 1px solid #b8e0d9;
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s ease;
+}
+
+.btnAdotar:hover {
+  background-color: #cdeae4;
+}
+
+.btnDisponibilizar {
+  background-color: #f3e8ff;
+  color: #7c3aed;
+  border: 1px solid #e9d5ff;
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s ease;
+}
+
+.btnDisponibilizar:hover {
+  background-color: #e9d5ff;
+}
+
+.btnAdotar:disabled,
+.btnDisponibilizar:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Ação em texto, logo abaixo da linha do animal */
+.acaoAdocaoLinha {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 2px 0 2px;
+}
+
+.linkAdotar,
+.linkDisponibilizar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: none;
+  padding: 4px 2px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.linkAdotar {
+  color: #008a83;
+}
+
+.linkAdotar:hover {
+  text-decoration: underline;
+}
+
+.linkDisponibilizar {
+  color: #7c3aed;
+}
+
+.linkDisponibilizar:hover {
+  text-decoration: underline;
+}
+
+.linkAdotar:disabled,
+.linkDisponibilizar:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Aviso no formulário quando o animal em edição está adotado */
+.avisoAdotadoForm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background-color: #f3e8ff;
+  color: #6b21a8;
+  border: 1px solid #e9d5ff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  margin-bottom: 14px;
+}
+
 @media (max-width: 768px) {
   .layoutGrid {
     grid-template-columns: 1fr;
+  }
+
+  .indicadoresStatus {
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+  }
+
+  .indicadorNumero {
+    font-size: 17px;
+  }
+
+  .indicadorRotulo {
+    font-size: 10px;
+  }
+
+  .actionGroup {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }

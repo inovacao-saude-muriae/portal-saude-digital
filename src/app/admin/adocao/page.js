@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -19,12 +19,29 @@ import {
   ImageOff,
   ClipboardList,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  HeartHandshake,
+  RotateCcw,
+  CalendarCheck
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { API_CONFIG, buildApiUrl } from '@/lib/config';
+import { CARGOS_CCZ } from '@/lib/authAdmin';
+import {
+  cabecalhosAdmin,
+  cabecalhosSupabaseAdmin,
+  ROTULO_STATUS,
+  statusDoAnimal,
+  formatarDataAdocao
+} from '@/lib/sessaoAdmin';
 import { useUI } from '@/components/UIFeedback';
 import styles from './AdminAdocao.module.css';
+
+const FILTROS_STATUS = [
+  { valor: 'todos', rotulo: 'Todos os animais' },
+  { valor: 'disponivel', rotulo: 'Disponíveis' },
+  { valor: 'adotado', rotulo: 'Adotados' }
+];
 
 export default function AdminAdocaoPage() {
   const router = useRouter();
@@ -37,6 +54,12 @@ export default function AdminAdocaoPage() {
 
   // ESTADO PARA PESQUISA NA LISTA
   const [buscaAnimal, setBuscaAnimal] = useState('');
+
+  // FILTRO POR STATUS DE ADOÇÃO (todos | disponivel | adotado)
+  const [filtroStatus, setFiltroStatus] = useState('todos');
+
+  // ANIMAL COM ALTERAÇÃO DE STATUS EM ANDAMENTO
+  const [animalEmProcesso, setAnimalEmProcesso] = useState(null);
 
   // ESTADO PARA CONTROLAR A EDIÇÃO DE UM ANIMAL
   const [animalEmEdicao, setAnimalEmEdicao] = useState(null);
@@ -70,9 +93,10 @@ export default function AdminAdocaoPage() {
       try {
         const user = JSON.parse(savedUser);
         const cargo = user?.cargo ? user.cargo.toLowerCase() : 'admin';
-        const cargosPermitidos = ['admin', 'master', 'gestor', 'ccz', 'zoonoses', 'veterinario'];
-        
-        if (!cargosPermitidos.includes(cargo)) {
+
+        // Esta checagem é só para não exibir a tela; quem autoriza de fato é
+        // o servidor (exigirAdministrador) e o RLS do banco.
+        if (!CARGOS_CCZ.includes(cargo)) {
           notificar('erro', 'Acesso negado: você não possui permissão para acessar o módulo do CCZ.');
           router.push('/admin');
         }
@@ -82,22 +106,32 @@ export default function AdminAdocaoPage() {
     }
   }, [router, notificar]);
 
-  // 2. CARREGAMENTO INICIAL DOS ANIMAIS (SEGURO E SEM RE-RENDERS INFINITOS)
+  // 2. CARREGAMENTO INICIAL DOS ANIMAIS
+  //    Usa a API administrativa (com token): devolve TODOS os status.
   useEffect(() => {
     let montado = true;
 
     async function carregarAnimais() {
       setCarregando(true);
       try {
-        const { data, error } = await supabase
-          .from('ccz_animais')
-          .select('*')
-          .order('created_at', { ascending: false });
+        const res = await fetch(
+          buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { admin: 1, _t: Date.now() }),
+          { headers: cabecalhosAdmin(), cache: 'no-store' }
+        );
+        const data = await res.json();
 
-        if (error) throw error;
-        if (montado) setAnimais(data || []);
+        if (res.status === 401) {
+          router.push('/admin/login');
+          return;
+        }
+        if (!res.ok || data.status !== 'success') {
+          throw new Error(data.message || 'Erro ao buscar animais.');
+        }
+
+        if (montado) setAnimais(data.animais || []);
       } catch (err) {
-        console.error('Erro ao buscar animais no Supabase:', err);
+        console.error('Erro ao buscar animais:', err);
+        if (montado) notificar('erro', 'Não foi possível carregar os animais: ' + err.message);
       } finally {
         if (montado) setCarregando(false);
       }
@@ -108,7 +142,7 @@ export default function AdminAdocaoPage() {
     return () => {
       montado = false;
     };
-  }, []); // Array vazio garante que roda apenas 1 vez ao carregar
+  }, [router, notificar]); // Array vazio garante que roda apenas 1 vez ao carregar
 
   // CARREGA AS SOLICITAÇÕES DE ADOÇÃO (para exibir por animal)
   useEffect(() => {
@@ -116,7 +150,10 @@ export default function AdminAdocaoPage() {
 
     async function carregarSolicitacoes() {
       try {
-        const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ADOCAO_SOLICITACOES, { _t: Date.now() }));
+        const res = await fetch(
+          buildApiUrl(API_CONFIG.ENDPOINTS.ADOCAO_SOLICITACOES, { _t: Date.now() }),
+          { headers: cabecalhosAdmin(), cache: 'no-store' }
+        );
         const data = await res.json();
         if (montado && data.status === 'success') {
           setSolicitacoes(data.solicitacoes || []);
@@ -146,13 +183,13 @@ export default function AdminAdocaoPage() {
   // FUNÇÃO AUXILIAR PARA RECARREGAR A LISTA APÓS SALVAR/EXCLUIR
   const recarregarLista = async () => {
     try {
-      const { data, error } = await supabase
-        .from('ccz_animais')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (!error && data) {
-        setAnimais(data);
+      const res = await fetch(
+        buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { admin: 1, _t: Date.now() }),
+        { headers: cabecalhosAdmin(), cache: 'no-store' }
+      );
+      const data = await res.json();
+      if (res.ok && data.status === 'success') {
+        setAnimais(data.animais || []);
       }
     } catch (err) {
       console.error('Erro ao recarregar lista:', err);
@@ -172,10 +209,11 @@ export default function AdminAdocaoPage() {
     const fileExt = file.name.split('.').pop();
     const fileName = `animal_${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
     const filePath = `${fileName}`;
+    const tokenAdmin = (await cabecalhosSupabaseAdmin()).Authorization || '';
 
     const { error: uploadError } = await supabase.storage
       .from('ccz')
-      .upload(filePath, file);
+      .upload(filePath, file, { headers: tokenAdmin ? { Authorization: tokenAdmin } : {} });
 
     if (uploadError) throw uploadError;
 
@@ -220,14 +258,18 @@ export default function AdminAdocaoPage() {
     setPreviewFoto('');
   };
 
-  // CADASTRAR OU ATUALIZAR ANIMAL NO SUPABASE
+  // CADASTRAR OU ATUALIZAR ANIMAL
+  // A edição do cadastro NUNCA altera o status de adoção: o payload abaixo
+  // não contém status_adocao, data_adocao nem adotado_por.
   const handleCadastrarOuEditar = async (e) => {
     e.preventDefault();
     setEnviando(true);
 
     try {
       const isEditing = !!animalEmEdicao;
-      let urlFotoFinal = isEditing ? (animalEmEdicao.foto || 'SEM_FOTO') : 'SEM_FOTO';
+      let urlFotoFinal = isEditing
+        ? (animalEmEdicao.foto || 'SEM_FOTO')
+        : 'SEM_FOTO';
 
       if (arquivoFoto) {
         urlFotoFinal = await uploadFotoAnimal(arquivoFoto);
@@ -243,25 +285,30 @@ export default function AdminAdocaoPage() {
         foto: urlFotoFinal
       };
 
-      let error;
+      // Gravação pela API (servidor valida sessão e cargo). O RLS do banco
+      // também aceita o caminho direto com o token do administrador, mas a
+      // API é o caminho único e auditável.
+      const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS), {
+        method: 'POST',
+        headers: cabecalhosAdmin({ 'Content-Type': 'application/json' }),
+        cache: 'no-store',
+        body: JSON.stringify(
+          isEditing
+            ? { action: 'UPDATE', id: animalEmEdicao.id, ...payload }
+            : payload
+        )
+      });
 
-      if (isEditing) {
-        const { error: updateError } = await supabase
-          .from('ccz_animais')
-          .update(payload)
-          .eq('id', animalEmEdicao.id);
-        error = updateError;
-      } else {
-        // ID único (ms + sufixo aleatório) evita colisão de chave quando
-        // dois animais são cadastrados no mesmo segundo.
-        const novoId = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-        const { error: insertError } = await supabase
-          .from('ccz_animais')
-          .insert([{ id: novoId, ...payload }]);
-        error = insertError;
+      const data = await res.json();
+
+      if (res.status === 401) {
+        notificar('erro', 'Sua sessão expirou. Entre novamente para continuar.');
+        router.push('/admin/login');
+        return;
       }
-
-      if (error) throw error;
+      if (!res.ok || data.status !== 'success') {
+        throw new Error(data.message || 'Erro ao salvar o animal.');
+      }
 
       setMsgSucesso(isEditing ? 'Animal atualizado com sucesso!' : 'Animal cadastrado com sucesso!');
       
@@ -280,7 +327,7 @@ export default function AdminAdocaoPage() {
     }
   };
 
-  // EXCLUIR ANIMAL NO SUPABASE
+  // EXCLUIR ANIMAL
   const handleExcluir = async (id, nome) => {
     const confirmou = await confirmar({
       titulo: 'Remover animal',
@@ -290,12 +337,16 @@ export default function AdminAdocaoPage() {
     if (!confirmou) return;
 
     try {
-      const { error } = await supabase
-        .from('ccz_animais')
-        .delete()
-        .eq('id', id);
+      const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { id }), {
+        method: 'DELETE',
+        headers: cabecalhosAdmin(),
+        cache: 'no-store'
+      });
+      const data = await res.json();
 
-      if (error) throw error;
+      if (!res.ok || data.status !== 'success') {
+        throw new Error(data.message || 'Erro ao excluir animal.');
+      }
 
       setAnimais((prev) => prev.filter((a) => a.id !== id));
       if (animalEmEdicao?.id === id) handleCancelarEdicao();
@@ -305,8 +356,87 @@ export default function AdminAdocaoPage() {
     }
   };
 
-  // FILTRAGEM DINÂMICA DA LISTA
+  // ALTERAR O STATUS DE ADOÇÃO (marcar como adotado / disponibilizar)
+  const alterarStatus = async (animal, novoStatus) => {
+    // Trava contra duplo clique e contra duas ações ao mesmo tempo no mesmo
+    // animal. O banco também trava (transação + linha), então uma requisição
+    // repetida recebe 409 e não duplica histórico.
+    if (animalEmProcesso) return;
+
+    const adotando = novoStatus === 'adotado';
+
+    const confirmou = await confirmar({
+      titulo: adotando ? 'Confirmar adoção' : 'Disponibilizar novamente',
+      mensagem: adotando
+        ? 'Deseja marcar este animal como adotado? Ele deixará de ser exibido na página pública de adoção, mas seu cadastro e suas informações permanecerão armazenados no sistema.'
+        : `Deseja disponibilizar "${animal.nome}" novamente para adoção? Ele voltará a aparecer na página pública de adoção.`,
+      textoConfirmar: adotando ? 'Confirmar adoção' : 'Disponibilizar novamente',
+      textoCancelar: 'Cancelar',
+      perigo: adotando
+    });
+    if (!confirmou) return;
+
+    setAnimalEmProcesso(animal.id);
+
+    try {
+      const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS), {
+        method: 'PATCH',
+        headers: cabecalhosAdmin({ 'Content-Type': 'application/json' }),
+        cache: 'no-store',
+        body: JSON.stringify({ id: animal.id, status: novoStatus })
+      });
+
+      const data = await res.json();
+
+      if (res.status === 401) {
+        notificar('erro', 'Sua sessão expirou. Entre novamente para continuar.');
+        router.push('/admin/login');
+        return;
+      }
+      if (!res.ok || data.status !== 'success') {
+        throw new Error(data.message || 'Erro ao alterar o status de adoção.');
+      }
+
+      const animalAtualizado = data.animal;
+
+      setAnimais((prev) =>
+        prev.map((a) => (a.id === animal.id ? { ...a, ...animalAtualizado } : a))
+      );
+
+      if (animalEmEdicao?.id === animal.id) {
+        setAnimalEmEdicao((prev) => ({ ...prev, ...animalAtualizado }));
+      }
+
+      notificar(
+        'sucesso',
+        adotando
+          ? `"${animal.nome}" marcado como adotado e retirado do portal público.`
+          : `"${animal.nome}" disponibilizado novamente para adoção.`
+      );
+    } catch (err) {
+      console.error('Erro ao alterar status de adoção:', err);
+      notificar('erro', err.message);
+    } finally {
+      setAnimalEmProcesso(null);
+    }
+  };
+
+  // INDICADORES (contam a base inteira, independente do filtro)
+  const totais = useMemo(() => {
+    const adotados = animais.filter((a) => statusDoAnimal(a) === 'adotado').length;
+    return {
+      todos: animais.length,
+      disponivel: animais.length - adotados,
+      adotado: adotados
+    };
+  }, [animais]);
+
+  // FILTRAGEM DINÂMICA DA LISTA (pesquisa + status)
   const animaisFiltrados = animais.filter((animal) => {
+    if (filtroStatus !== 'todos' && statusDoAnimal(animal) !== filtroStatus) {
+      return false;
+    }
+
     const termo = buscaAnimal.toLowerCase().trim();
     if (!termo) return true;
 
@@ -336,7 +466,7 @@ export default function AdminAdocaoPage() {
               <ShieldCheck size={14} /> Gestão CCZ
             </span>
             <h1 className={styles.mainTitle}>Controle de Animais para Adoção</h1>
-            <p className={styles.subTitle}>Cadastre, edite e remova os peludinhos protegidos pelo CCZ.</p>
+            <p className={styles.subTitle}>Cadastre, edite, marque como adotado e acompanhe os peludinhos protegidos pelo CCZ.</p>
           </div>
           <Link href="/admin" className={styles.backBtn}>
             <ArrowLeft size={16} /> Voltar ao Painel
@@ -369,6 +499,17 @@ export default function AdminAdocaoPage() {
                 </button>
               )}
             </div>
+
+            {animalEmEdicao && statusDoAnimal(animalEmEdicao) === 'adotado' && (
+              <div className={styles.avisoAdotadoForm}>
+                <CalendarCheck size={16} />
+                <span>
+                  Este animal está <strong>adotado</strong>
+                  {animalEmEdicao.data_adocao ? ` desde ${formatarDataAdocao(animalEmEdicao.data_adocao)}` : ''}.
+                  Editar o cadastro não altera esse status.
+                </span>
+              </div>
+            )}
 
             <form onSubmit={handleCadastrarOuEditar} className={styles.formContainer}>
               <div className={styles.formRow}>
@@ -488,6 +629,49 @@ export default function AdminAdocaoPage() {
               </div>
             </div>
 
+            {/* INDICADORES POR STATUS */}
+            <div className={styles.indicadoresStatus}>
+              <button
+                type="button"
+                onClick={() => setFiltroStatus('todos')}
+                className={`${styles.indicadorCard} ${filtroStatus === 'todos' ? styles.indicadorAtivo : ''}`}
+              >
+                <span className={styles.indicadorNumero}>{totais.todos}</span>
+                <span className={styles.indicadorRotulo}>Todos os animais</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiltroStatus('disponivel')}
+                className={`${styles.indicadorCard} ${styles.indicadorDisponivel} ${filtroStatus === 'disponivel' ? styles.indicadorAtivo : ''}`}
+              >
+                <span className={styles.indicadorNumero}>{totais.disponivel}</span>
+                <span className={styles.indicadorRotulo}>Disponíveis</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiltroStatus('adotado')}
+                className={`${styles.indicadorCard} ${styles.indicadorAdotado} ${filtroStatus === 'adotado' ? styles.indicadorAtivo : ''}`}
+              >
+                <span className={styles.indicadorNumero}>{totais.adotado}</span>
+                <span className={styles.indicadorRotulo}>Adotados</span>
+              </button>
+            </div>
+
+            {/* FILTRO POR STATUS */}
+            <div className={styles.filtroStatusRow} role="group" aria-label="Filtrar por status de adoção">
+              {FILTROS_STATUS.map((f) => (
+                <button
+                  key={f.valor}
+                  type="button"
+                  onClick={() => setFiltroStatus(f.valor)}
+                  className={`${styles.filtroStatusBtn} ${filtroStatus === f.valor ? styles.filtroStatusAtivo : ''}`}
+                  aria-pressed={filtroStatus === f.valor}
+                >
+                  {f.rotulo}
+                </button>
+              ))}
+            </div>
+
             {/* BARRA DE PESQUISA EM TEMPO REAL */}
             <div className={styles.searchBoxList}>
               <Search size={18} className={styles.searchIcon} />
@@ -517,7 +701,11 @@ export default function AdminAdocaoPage() {
               <p className={styles.emptyMsg}>
                 {buscaAnimal 
                   ? `Nenhum animal encontrado para "${buscaAnimal}".`
-                  : 'Nenhum animal cadastrado no banco ainda.'}
+                  : filtroStatus === 'adotado'
+                    ? 'Nenhum animal adotado até o momento.'
+                    : filtroStatus === 'disponivel'
+                      ? 'Nenhum animal disponível para adoção no momento.'
+                      : 'Nenhum animal cadastrado no banco ainda.'}
               </p>
             ) : (
               <div className={styles.animaisList}>
@@ -527,10 +715,12 @@ export default function AdminAdocaoPage() {
 
                   const pedidos = solicitacoesDoAnimal(animal);
                   const expandido = animalExpandido === animal.id;
+                  const adotado = statusDoAnimal(animal) === 'adotado';
+                  const processando = animalEmProcesso === animal.id;
 
                   return (
                     <div key={animal.id} className={styles.animalWrapper}>
-                      <div className={styles.animalRow}>
+                      <div className={`${styles.animalRow} ${adotado ? styles.animalRowAdotado : ''}`}>
 
                         {/* EXIBIÇÃO DE FOTO OU BOX "SEM FOTO" */}
                         {temFotoValida ? (
@@ -557,6 +747,19 @@ export default function AdminAdocaoPage() {
                           <p>
                             {animal.especie} • {animal.sexo === 'macho' ? 'Macho' : 'Fêmea'} • {String(animal.filhote) === 'true' ? 'Filhote' : 'Adulto'}
                           </p>
+
+                          <div className={styles.statusLinha}>
+                            <span className={`${styles.statusBadge} ${adotado ? styles.statusBadgeAdotado : styles.statusBadgeDisponivel}`}>
+                              {adotado ? <HeartHandshake size={12} /> : <PawPrint size={12} />}
+                              {ROTULO_STATUS[statusDoAnimal(animal)]}
+                            </span>
+                            {adotado && animal.data_adocao && (
+                              <span className={styles.statusData}>
+                                {formatarDataAdocao(animal.data_adocao)}
+                              </span>
+                            )}
+                          </div>
+
                           <button
                             type="button"
                             onClick={() => setAnimalExpandido(expandido ? null : animal.id)}
@@ -579,6 +782,22 @@ export default function AdminAdocaoPage() {
                             <Pencil size={16} />
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={() => alterarStatus(animal, adotado ? 'disponivel' : 'adotado')}
+                            className={adotado ? styles.btnDisponibilizar : styles.btnAdotar}
+                            title={adotado ? 'Disponibilizar novamente para adoção' : 'Marcar como adotado'}
+                            disabled={processando}
+                          >
+                            {processando ? (
+                              <Loader2 size={16} className="animate-spin" />
+                            ) : adotado ? (
+                              <RotateCcw size={16} />
+                            ) : (
+                              <HeartHandshake size={16} />
+                            )}
+                          </button>
+
                           <button 
                             onClick={() => handleExcluir(animal.id, animal.nome)} 
                             className={styles.btnDelete} 
@@ -587,6 +806,22 @@ export default function AdminAdocaoPage() {
                             <Trash2 size={16} />
                           </button>
                         </div>
+                      </div>
+
+                      {/* AÇÃO EM TEXTO: deixa explícito o que o botão faz */}
+                      <div className={styles.acaoAdocaoLinha}>
+                        <button
+                          type="button"
+                          onClick={() => alterarStatus(animal, adotado ? 'disponivel' : 'adotado')}
+                          className={adotado ? styles.linkDisponibilizar : styles.linkAdotar}
+                          disabled={processando}
+                        >
+                          {adotado ? (
+                            <><RotateCcw size={13} /> Disponibilizar novamente</>
+                          ) : (
+                            <><HeartHandshake size={13} /> Marcar como adotado</>
+                          )}
+                        </button>
                       </div>
 
                       {/* PAINEL EXPANSÍVEL COM AS SOLICITAÇÕES DO ANIMAL */}

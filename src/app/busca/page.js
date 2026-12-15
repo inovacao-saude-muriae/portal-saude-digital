@@ -77,7 +77,7 @@ function SearchResultsContent() {
         setEventosState(Array.isArray(eventosSupabase) ? eventosSupabase : []);
 
         // 3. Busca Animais do CCZ (Supabase)
-        const resAnimais = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS));
+        const resAnimais = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS), { cache: 'no-store' });
         const jsonAnimais = await resAnimais.json();
         if (jsonAnimais && jsonAnimais.status === 'success') {
           setAnimaisState(jsonAnimais.animais || []);
@@ -162,7 +162,10 @@ function SearchResultsContent() {
   })) : [];
 
   // 5. ANIMAIS PARA ADOÇÃO (Google Sheets / CCZ)
-  const animaisEncontrados = termo ? (animaisState || []).filter(a =>
+  const animaisDisponiveis = (animaisState || []).filter(
+    (a) => (a.status_adocao || 'disponivel') !== 'adotado'
+  );
+  const animaisEncontrados = termo ? animaisDisponiveis.filter(a =>
     normalizarTexto(a.nome).includes(termo) ||
     normalizarTexto(a.especie).includes(termo) ||
     normalizarTexto(a.descricao).includes(termo)

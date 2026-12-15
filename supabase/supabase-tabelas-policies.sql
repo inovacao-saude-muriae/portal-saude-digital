@@ -27,6 +27,38 @@ CREATE POLICY "carrossel_delete_publico" ON public.carrossel FOR DELETE USING (t
 -- ---------------------------------------------------------------------------
 -- CCZ_ANIMAIS (adoção)
 -- ---------------------------------------------------------------------------
+-- ATENÇÃO: as políticas desta tabela agora fazem parte da migração do módulo
+-- de adoção — supabase/supabase-adocao-status.sql (seção 6). Elas liberavam
+-- leitura E escrita para a chave pública (anon), o que permitia a qualquer
+-- pessoa cadastrar, editar, excluir ou mudar o status de um animal sem passar
+-- pela API. Não recrie as políticas abaixo: rode a migração de adoção.
+--
+-- Situação atual (definida pela migração):
+--   • anon lê SOMENTE animais com status_adocao = 'disponivel';
+--   • anon não cadastra, não edita e não exclui;
+--   • escrita e leitura completa: apenas usuário autenticado com cargo
+--     admin, master, gestor ou ccz (função public.ccz_usuario_autorizado()).
+--
+-- Se este script for executado depois da migração, as linhas DROP abaixo
+-- removem qualquer política pública remanescente; os CREATE foram comentados
+-- de propósito.
+--
+-- Este arquivo NÃO cria a tabela ccz_animais. Em um projeto NOVO, crie-a antes
+-- de supabase/supabase-adocao-status.sql (a migração confere e para com erro
+-- claro se ela não existir):
+--
+--   create table if not exists public.ccz_animais (
+--     id           uuid primary key default gen_random_uuid(),
+--     id_animal    text,
+--     nome         text not null,
+--     especie      text,
+--     sexo         text,
+--     filhote      boolean default false,
+--     descricao    text,
+--     foto         text,
+--     created_at   timestamptz default now()
+--   );
+--   -- depois: supabase/supabase-ccz-id-animal.sql (coluna id_animal, se faltar)
 ALTER TABLE public.ccz_animais ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "ccz_animais_select_publico" ON public.ccz_animais;
@@ -34,10 +66,7 @@ DROP POLICY IF EXISTS "ccz_animais_insert_publico" ON public.ccz_animais;
 DROP POLICY IF EXISTS "ccz_animais_update_publico" ON public.ccz_animais;
 DROP POLICY IF EXISTS "ccz_animais_delete_publico" ON public.ccz_animais;
 
-CREATE POLICY "ccz_animais_select_publico" ON public.ccz_animais FOR SELECT USING (true);
-CREATE POLICY "ccz_animais_insert_publico" ON public.ccz_animais FOR INSERT WITH CHECK (true);
-CREATE POLICY "ccz_animais_update_publico" ON public.ccz_animais FOR UPDATE USING (true);
-CREATE POLICY "ccz_animais_delete_publico" ON public.ccz_animais FOR DELETE USING (true);
+-- CREATE POLICY "ccz_animais_select_publico" ... → ver supabase-adocao-status.sql
 
 -- ---------------------------------------------------------------------------
 -- HERO_STATS

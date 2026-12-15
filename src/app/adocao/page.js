@@ -80,7 +80,7 @@ export default function AdocaoPage() {
     async function carregarAnimaisOnline() {
       setCarregando(true);
       try {
-        const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { t: Date.now() }));
+        const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.ANIMAIS, { t: Date.now() }), { cache: 'no-store' });
         const data = await res.json();
 
         if (ativo && data && data.status === 'success') {
@@ -107,8 +107,13 @@ export default function AdocaoPage() {
 
   const termoBusca = normalizarTexto(buscaNome.trim());
 
-  // FILTRAGEM UTILIZANDO APENAS A LISTA DE ANIMAIS CADASTRADOS
-  const animaisFiltrados = animais.filter(animal => {
+  // A API devolve apenas animais disponíveis para adoção. O filtro abaixo é
+  // uma segunda barreira (registros antigos sem a coluna de status), nunca a
+  // única: a consulta ao banco já exclui os adotados.
+  const animaisDisponiveis = animais.filter((animal) => (animal.status_adocao || 'disponivel') !== 'adotado');
+
+  // FILTRAGEM UTILIZANDO APENAS A LISTA DE ANIMAIS DISPONÍVEIS
+  const animaisFiltrados = animaisDisponiveis.filter(animal => {
     const bateEspecie = filtroEspecie === 'todos' || String(animal.especie).toLowerCase() === filtroEspecie.toLowerCase();
     const bateSexo = filtroSexo === 'todos' || String(animal.sexo).toLowerCase() === filtroSexo.toLowerCase();
     
