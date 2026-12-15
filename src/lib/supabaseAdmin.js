@@ -22,7 +22,17 @@ export function getSupabaseAdmin() {
   return createClient(url, serviceKey, {
     auth: {
       autoRefreshToken: false,
-      persistSession: false
+      persistSession: false,
+      // A chave de serviço (sb_secret_...) NÃO é um JWT. Sem esta opção, o
+      // supabase-js recusa o token de usuário que chega no cabeçalho
+      // Authorization e responde "Sessão inválida ou expirada." mesmo com a
+      // sessão válida. O token é validado de verdade em auth.getUser(token).
+      detectSessionInUrl: false
+    },
+    global: {
+      headers: {
+        Authorization: `Bearer ${serviceKey}`
+      }
     }
   })
 }

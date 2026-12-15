@@ -9,7 +9,7 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
  * verificação acontece no servidor:
  *
  *   1. Lê o cabeçalho `Authorization: Bearer <access_token>`.
- *   2. Pergunta ao Supabase Auth quem é o dono do token (auth.getUser).
+ *   2. Pergunta ao Supabase Auth quem é o dono do token (/auth/v1/user).
  *   3. Lê o perfil do usuário (tabela `profiles`) para descobrir o cargo.
  *   4. Só aceita cargos com permissão administrativa.
  *
@@ -57,7 +57,44 @@ export async function exigirAdministrador(request, cargosPermitidos = CARGOS_CCZ
   }
 
   // 1. Quem é o dono do token? (valida assinatura, expiração e projeto)
-  const { data: authData, error: authError } = await admin.auth.getUser(token)
+  //
+  // A validação é feita por HTTP direto no endpoint /auth/v1/user, com o token
+  // do funcionário no cabeçalho. Usar admin.auth.getUser(token) NÃO é confiável
+  // com as chaves novas do Supabase (sb_secret_...): o cliente mistura a chave
+  // de serviço com o token do usuário e o Auth responde "Sessão inválida",
+  // mesmo com o token válido. Aqui não há ambiguidade:
+  //   Authorization = token do funcionário   |   apikey = chave de serviço
+  const tokenLimpo = String(token).trim()
+  let authData = null
+  let authError = null
+
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tokenLimpo)) {
+    // Não é um JWT do Supabase: recusa antes de gastar uma requisição.
+    authError = { status: 401 }
+  } else {
+    try {
+      const resposta = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/user`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${tokenLimpo}`,
+          apikey: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '',
+          'Content-Type': 'application/json'
+        },
+        cache: 'no-store'
+      })
+
+      if (!resposta.ok) {
+        authError = { status: resposta.status }
+      } else {
+        const usuario = await resposta.json()
+        authData = usuario?.id ? { user: usuario } : null
+        if (!authData) authError = { status: 401 }
+      }
+    } catch (erro) {
+      console.error('Falha ao validar sessão no Supabase:', erro.message)
+      authError = { status: 500 }
+    }
+  }
 
   if (authError || !authData?.user) {
     return { erro: respostaErro(401, 'Sessão inválida ou expirada.') }

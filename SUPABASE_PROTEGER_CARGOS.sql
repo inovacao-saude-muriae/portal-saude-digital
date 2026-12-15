@@ -145,6 +145,50 @@ end
 $$;
 
 -- ─────────────────────────────────────────────────────────────────────────────
+-- 4.1 A TRIGGER DE CRIAÇÃO DE PERFIL NÃO LÊ CARGO DOS METADADOS DO AUTH
+-- ─────────────────────────────────────────────────────────────────────────────
+-- A versão original da função fazia:
+--     coalesce(new.raw_user_meta_data ->> 'cargo', 'comunicacao')
+-- raw_user_meta_data é escrito pelo PRÓPRIO usuário (auth.updateUser({data})).
+-- Quem cria a conta informando {"cargo":"admin"} nascia com perfil de
+-- administrador — elevação de privilégio na criação do usuário.
+-- Aqui o cargo passa a ser SEMPRE 'comunicacao'; administradores são
+-- definidos depois, pelo painel (/api/usuarios), que exige sessão de gestor.
+do $$
+begin
+  if exists (select 1 from pg_proc
+              where pronamespace = 'public'::regnamespace
+                and proname = 'profiles_criar_perfil') then
+    execute $fn$
+      create or replace function public.profiles_criar_perfil()
+      returns trigger
+      language plpgsql
+      security definer
+      set search_path = pg_catalog, public, pg_temp
+      as $body$
+      begin
+        insert into public.profiles (id, nome, usuario, email, cargo)
+        values (
+          new.id,
+          coalesce(new.raw_user_meta_data ->> 'nome', new.email),
+          coalesce(new.raw_user_meta_data ->> 'usuario', split_part(new.email, '@', 1)),
+          new.email,
+          -- cargo NUNCA vem dos metadados: usuário novo é sempre comunicacao
+          'comunicacao'
+        )
+        on conflict (id) do nothing;
+        return new;
+      end
+      $body$;
+    $fn$;
+    raise notice 'profiles_criar_perfil(): cargo fixo em comunicacao (metadados ignorados).';
+  else
+    raise warning 'profiles_criar_perfil() nao existe neste banco: nada a ajustar.';
+  end if;
+end
+$$;
+
+-- ─────────────────────────────────────────────────────────────────────────────
 -- 5. TRIGGER DE CRIAÇÃO DE PERFIL (SECURITY DEFINER) CONTINUA FUNCIONANDO
 -- ─────────────────────────────────────────────────────────────────────────────
 -- A função grava em profiles como DONO (não como authenticated), então os
@@ -191,3 +235,12 @@ select cargo, count(*) as total
   from public.profiles
  group by cargo
  order by cargo;
+
+-- 6.5 A trigger de criação não lê mais cargo dos metadados
+--     (esperado: prosrc NÃO contém raw_user_meta_data ->> 'cargo')
+select p.proname,
+       (p.prosrc like '%raw_user_meta_data%''cargo''%') as ainda_le_cargo_dos_metadados,
+       (p.prosrc like '%''comunicacao''%') as cargo_fixo_comunicacao
+  from pg_proc p
+ where p.pronamespace = 'public'::regnamespace
+   and p.proname = 'profiles_criar_perfil';

@@ -84,6 +84,41 @@ begin
 end
 $$;
 
+-- A trigger de criação de perfil não pode ler o cargo dos metadados do Auth
+-- (raw_user_meta_data é escrito pelo próprio usuário: {"cargo":"admin"} criava
+--  um administrador). O cargo de quem se cadastra passa a ser sempre
+-- 'comunicacao'; administradores são definidos pelo painel depois.
+do $$
+begin
+  if exists (select 1 from pg_proc
+              where pronamespace = 'public'::regnamespace
+                and proname = 'profiles_criar_perfil') then
+    execute $fn$
+      create or replace function public.profiles_criar_perfil()
+      returns trigger
+      language plpgsql
+      security definer
+      set search_path = pg_catalog, public, pg_temp
+      as $body$
+      begin
+        insert into public.profiles (id, nome, usuario, email, cargo)
+        values (
+          new.id,
+          coalesce(new.raw_user_meta_data ->> 'nome', new.email),
+          coalesce(new.raw_user_meta_data ->> 'usuario', split_part(new.email, '@', 1)),
+          new.email,
+          'comunicacao'
+        )
+        on conflict (id) do nothing;
+        return new;
+      end
+      $body$;
+    $fn$;
+    raise notice 'profiles_criar_perfil(): cargo fixo em comunicacao.';
+  end if;
+end
+$$;
+
 commit;
 
 -- CONFERÊNCIA FINAL ----------------------------------------------------------
@@ -111,3 +146,10 @@ select 'DEPOIS - cargos existentes (nada deve ter mudado)' as etapa,
   from public.profiles
  group by cargo
  order by cargo;
+
+-- 6.5 A trigger de criação não lê mais cargo dos metadados (esperado: falso)
+select 'DEPOIS - trigger de criacao de perfil' as etapa,
+       (prosrc like '%raw_user_meta_data%''cargo''%') as ainda_le_cargo_dos_metadados
+  from pg_proc
+ where pronamespace = 'public'::regnamespace
+   and proname = 'profiles_criar_perfil';

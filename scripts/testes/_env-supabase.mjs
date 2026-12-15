@@ -9,6 +9,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
 
 function lerArquivo(caminho) {
   if (!caminho || !fs.existsSync(caminho)) return {}
@@ -63,6 +66,16 @@ export function exigirCredenciais() {
   return SUPABASE_TESTE
 }
 
+/**
+ * Injeta o WebSocket disponível no projeto (Node 20 não tem nativo).
+ * Deve ser chamado ANTES de qualquer createClient.
+ */
+export async function garantirWebSocket() {
+  if (globalThis.WebSocket) return
+  const ws = await import('next/dist/compiled/ws/index.js')
+  globalThis.WebSocket = ws.default || ws.WebSocket
+}
+
 export async function importarSupabase() {
   if (!globalThis.WebSocket) {
     const ws = await import('next/dist/compiled/ws/index.js')
@@ -70,4 +83,37 @@ export async function importarSupabase() {
   }
   const { createClient } = await import('@supabase/supabase-js')
   return createClient
+}
+
+/**
+ * Compatibilidade com o script dos 36 testes reais de adoção.
+ * Devolve as credenciais carregadas sem imprimir valores.
+ */
+export function carregarCredenciaisTeste() {
+  const arquivoUsado = candidatos.find((c) => {
+    const dados = lerArquivo(c)
+    return Boolean(dados.SUPABASE_TESTE_URL)
+  }) || ''
+
+  const url = SUPABASE_TESTE.url
+  const anon = SUPABASE_TESTE.anon
+  const service = SUPABASE_TESTE.service
+
+  if (!globalThis.WebSocket) {
+    // O cliente Supabase precisa de WebSocket em Node < 22; o Next traz um.
+    // Carregamento SÍNCRONO: precisa existir antes do primeiro createClient.
+    const { createRequire } = require('node:module')
+    const req = createRequire(import.meta.url)
+    const ws = req('next/dist/compiled/ws/index.js')
+    globalThis.WebSocket = ws.default || ws.WebSocket || ws
+  }
+
+  return {
+    url,
+    anon,
+    service,
+    temServico: Boolean(service),
+    arquivo: arquivoUsado,
+    origem: arquivoUsado ? 'arquivo' : 'ambiente'
+  }
 }

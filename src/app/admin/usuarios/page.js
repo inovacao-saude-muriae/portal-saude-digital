@@ -78,7 +78,7 @@ export default function AdminUsuariosPage() {
   // Cabeçalho de autenticação: o servidor valida o token e o cargo no banco.
   const comToken = (extra = {}) => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-    return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+    return token ? { ...extra, Authorization: `Bearer ${String(token).trim()}` } : extra;
   };
 
   const carregarUsuarios = async () => {
