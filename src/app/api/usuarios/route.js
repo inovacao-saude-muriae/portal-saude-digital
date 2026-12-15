@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server'
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin'
+import { exigirAdministrador } from '@/lib/authAdmin'
+
+// Quem pode gerenciar usuários (matriz de permissões do portal).
+// O cargo NUNCA vem do corpo da requisição: vem do token + profiles no banco.
+const CARGOS_GESTORES = ['admin', 'master', 'gestor']
 
 // Cargos válidos que podem ser atribuídos a um usuário
 const CARGOS_VALIDOS = [
@@ -9,8 +14,11 @@ const CARGOS_VALIDOS = [
 ]
 
 // GET - Lista os usuários cadastrados (perfis)
-export async function GET() {
+export async function GET(request) {
   try {
+    const auth = await exigirAdministrador(request, CARGOS_GESTORES)
+    if (auth.erro) return auth.erro
+
     const admin = getSupabaseAdmin()
     const { data, error } = await admin
       .from('profiles')
@@ -32,6 +40,9 @@ export async function GET() {
 // POST - Cria um novo usuário (Auth + profiles)
 export async function POST(request) {
   try {
+    const auth = await exigirAdministrador(request, CARGOS_GESTORES)
+    if (auth.erro) return auth.erro
+
     const body = await request.json()
     const nome = (body.nome || '').trim()
     const usuario = (body.usuario || '').trim().toLowerCase()
@@ -106,6 +117,9 @@ export async function POST(request) {
 // PUT - Edita os dados de um usuário existente (profiles + opcionalmente Auth)
 export async function PUT(request) {
   try {
+    const auth = await exigirAdministrador(request, CARGOS_GESTORES)
+    if (auth.erro) return auth.erro
+
     const body = await request.json()
     const id = (body.id || '').trim()
     const nome = (body.nome || '').trim()
@@ -185,6 +199,9 @@ export async function PUT(request) {
 // DELETE - Remove um usuário (Auth + profiles em cascata)
 export async function DELETE(request) {
   try {
+    const auth = await exigirAdministrador(request, CARGOS_GESTORES)
+    if (auth.erro) return auth.erro
+
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
 

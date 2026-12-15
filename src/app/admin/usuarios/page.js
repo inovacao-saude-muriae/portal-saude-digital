@@ -75,9 +75,17 @@ export default function AdminUsuariosPage() {
     }
   }, [router, notificar]);
 
+  // Cabeçalho de autenticação: o servidor valida o token e o cargo no banco.
+  const comToken = (extra = {}) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+    return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+  };
+
   const carregarUsuarios = async () => {
     try {
-      const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.USUARIOS, { _t: Date.now() }));
+      const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.USUARIOS, { _t: Date.now() }), {
+        headers: comToken()
+      });
       const data = await res.json();
       if (data.status === 'success') {
         setUsuarios(data.usuarios || []);
@@ -95,7 +103,9 @@ export default function AdminUsuariosPage() {
   useEffect(() => {
     let montado = true;
     async function iniciar() {
-      const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.USUARIOS, { _t: Date.now() })).catch(() => null);
+      const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.USUARIOS, { _t: Date.now() }), {
+        headers: comToken()
+      }).catch(() => null);
       if (!montado || !res) { if (montado) setCarregando(false); return; }
       const data = await res.json().catch(() => null);
       if (!montado) return;
@@ -137,7 +147,7 @@ export default function AdminUsuariosPage() {
     try {
       const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.USUARIOS), {
         method: editando ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: comToken({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(editando ? { ...form, id: usuarioEmEdicao.id } : form)
       });
       const data = await res.json();
@@ -168,7 +178,8 @@ export default function AdminUsuariosPage() {
     setRemovendoId(u.id);
     try {
       const res = await fetch(buildApiUrl(API_CONFIG.ENDPOINTS.USUARIOS, { id: u.id }), {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: comToken()
       });
       const data = await res.json();
       if (data.status === 'success') {
