@@ -20,6 +20,10 @@ begin;
 -- 1. Políticas voltam ao modelo anterior --------------------------------
 --    ccz_animais: leitura pública de tudo e escrita pública
 --    (era o estado antes da migração — NÃO é seguro, é apenas o estado antigo)
+--
+--    ATENÇÃO: este arquivo RECRIA políticas permissivas (USING true) de
+--    propósito, para voltar ao estado anterior. Rodá-lo em produção faz
+--    animais adotados reaparecerem no portal. Use só em reversão real.
 drop policy if exists "ccz_animais_select_publico" on public.ccz_animais;
 drop policy if exists "ccz_animais_insert_publico" on public.ccz_animais;
 drop policy if exists "ccz_animais_update_publico" on public.ccz_animais;

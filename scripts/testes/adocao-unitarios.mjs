@@ -104,6 +104,33 @@ checar('A rota PATCH grava o status pela função do banco (transação), não p
 checar('A rota PATCH chama a função com a sessão do funcionário (auth.uid() identificado)',
   /clienteFuncionario\.rpc\(\s*\n?\s*'ccz_alterar_status_adocao'/.test(fonteRotaAnimais))
 
+// ── políticas antigas de produção (causa do adotado no portal) ────────────
+// Em produção, duas políticas criadas à mão no painel do Supabase
+// sobreviveram à migração e, somadas por OR, liberaram a leitura de adotados:
+//   "Permitir leitura publica de ccz_animais"           → SELECT USING (true)
+//   "Permitir gestao de ccz_animais por autenticados"   → ALL
+// A migração passou a remover por varredura, não por lista de nomes.
+const fonteSetup = await readFile(new URL('supabase/supabase-setup-homologacao.sql', raiz), 'utf8')
+
+const varrePoliticas = (sql) =>
+  /from pg_policies\s+where schemaname = 'public' and tablename = 'ccz_animais'/.test(sql) &&
+  /execute format\('drop policy if exists %I on public\.ccz_animais'/.test(sql)
+
+checar('Migração: remove TODAS as políticas de ccz_animais por varredura', varrePoliticas(fonteMigracao))
+checar('Setup de homologação: remove TODAS as políticas por varredura', varrePoliticas(fonteSetup))
+checar('Migração: não usa lista fixa de nomes como única remoção',
+  !/-- Remove as políticas antigas[^\n]*\n\s*drop policy if exists "ccz_animais_select_publico"/.test(fonteMigracao))
+checar('Migração: política pública exige status disponível',
+  /create policy "ccz_animais_select_publico"[\s\S]{0,220}using \(status_adocao = 'disponivel'\)/.test(fonteMigracao))
+checar('Migração: nenhuma política USING (true) em ccz_animais',
+  !/create policy[^;]*ccz_animais[^;]*using \(true\)/i.test(fonteMigracao))
+checar('Setup: nenhuma política USING (true) em ccz_animais',
+  !/create policy[^;]*ccz_animais[^;]*using \(true\)/i.test(fonteSetup))
+
+const fonteRollback = await readFile(new URL('supabase/supabase-adocao-status-rollback.sql', raiz), 'utf8')
+checar('Rollback: avisa que recria políticas permissivas',
+  /RECRIA políticas permissivas/.test(fonteRollback))
+
 checar('A rota PATCH não devolve 401 quando a função responde NAO_AUTENTICADO',
   !/case 'NAO_AUTENTICADO':\s*\n\s*return respostaErro\(401/.test(fonteRotaAnimais))
 

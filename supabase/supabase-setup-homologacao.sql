@@ -522,15 +522,23 @@ comment on function public.ccz_abrir_solicitacao_adocao(text, text, text, text, 
 -- 6.1 ANIMAIS -----------------------------------------------------------------
 alter table public.ccz_animais enable row level security;
 
--- Remove as políticas antigas (inclusive as antigas que liberavam tudo para anon).
-drop policy if exists "ccz_animais_select_publico"  on public.ccz_animais;
-drop policy if exists "ccz_animais_insert_publico"  on public.ccz_animais;
-drop policy if exists "ccz_animais_update_publico"  on public.ccz_animais;
-drop policy if exists "ccz_animais_delete_publico"  on public.ccz_animais;
-drop policy if exists "ccz_animais_select_admin"    on public.ccz_animais;
-drop policy if exists "ccz_animais_insert_admin"    on public.ccz_animais;
-drop policy if exists "ccz_animais_update_admin"    on public.ccz_animais;
-drop policy if exists "ccz_animais_delete_admin"    on public.ccz_animais;
+-- Remove TODAS as políticas existentes de ccz_animais, por varredura.
+-- Uma lista fixa de nomes deixa passar políticas criadas à mão no painel do
+-- Supabase (ex.: "Permitir leitura publica de ccz_animais", USING true), e
+-- políticas permissivas de SELECT somam por OR — foi assim que animais
+-- adotados voltaram a aparecer no portal em produção.
+do $$
+declare
+  p record;
+begin
+  for p in
+    select policyname from pg_policies
+     where schemaname = 'public' and tablename = 'ccz_animais'
+  loop
+    execute format('drop policy if exists %I on public.ccz_animais', p.policyname);
+  end loop;
+end
+$$;
 
 -- Público: SOMENTE animais disponíveis. Adotado não é lido pela chave pública.
 create policy "ccz_animais_select_publico"
