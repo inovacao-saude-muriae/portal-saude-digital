@@ -1,43 +1,43 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- CORRIGIR_RLS_PROFILES_PRODUCAO.sql
+-- CORRIGIR_RLS_PROFILES_PRODUCAO.sql  (versão 2 — política de SELECT por dono)
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Objetivo: alinhar as políticas de public.profiles de PRODUÇÃO com as regras
 -- homologadas no Supabase de teste.
 --
 -- SITUAÇÃO ENCONTRADA EM PRODUÇÃO
---   "Leitura pública de perfis"                  SELECT, TO public, USING (true)
---   "Usuários podem atualizar seu próprio perfil" UPDATE, TO public,
---                                                USING (auth.uid() = id),
---                                                SEM WITH CHECK
+--   "Leitura pública de perfis"                   SELECT, TO public, USING (true)
+--   "Usuários podem atualizar seu próprio perfil"  UPDATE, TO public,
+--                                                  USING (auth.uid() = id),
+--                                                  SEM WITH CHECK
 --
--- PROBLEMA
---   1. A política de UPDATE vale para PUBLIC — inclui o papel anon.
---   2. Falta o WITH CHECK: a linha é escolhida pelo USING, mas o NOVO conteúdo
---      não é validado (no PostgreSQL o USING é reutilizado quando falta o
---      WITH CHECK, o que é aceitável, mas deixa a intenção implícita).
---   3. O nome é diferente do homologado, por isso a conferência automática
---      (que procura por nome/estrutura) não reconhece o padrão.
+-- POLÍTICAS RESULTANTES (as homologadas)
+--   profiles_select_proprio  SELECT TO authenticated USING (id = auth.uid())
+--   profiles_update_proprio  UPDATE TO authenticated
+--                            USING (id = auth.uid()) WITH CHECK (id = auth.uid())
+--
+-- POR QUE ISSO NÃO QUEBRA O LOGIN
+--   A única leitura de profiles feita pelo navegador é a do painel
+--   (src/app/admin/login/page.js): select nome, usuario, cargo where id = <o
+--   próprio usuário>, já autenticado. Com `id = auth.uid()` ela continua
+--   funcionando. O resto do portal lê profiles pelo SERVIDOR, com a chave
+--   service_role, que ignora RLS e não é afetado por política nenhuma.
+--   Visitante anônimo passa a NÃO ler profiles — era justamente o que a
+--   política "Leitura pública de perfis" permitia indevidamente.
 --
 -- O QUE ESTE ARQUIVO FAZ
---   1. Remove as políticas antigas de profiles (as duas acima, e qualquer outra
---      política de INSERT/DELETE/UPDATE/SELECT que exista na tabela).
---   2. Cria as políticas homologadas, com nome explícito e alvo explícito:
---        - profiles_leitura_publica  : SELECT para anon e authenticated
---        - profiles_update_proprio   : UPDATE para authenticated,
---                                      USING + WITH CHECK (id = auth.uid())
---   3. NÃO toca em privilégios: os GRANTs por coluna continuam como estão
---      (authenticated só tem UPDATE em nome, usuario e email). É o GRANT que
---      impede a troca de cargo, e ele permanece intacto.
---   4. NÃO cria, altera nem remove usuários. Os quatro perfis e seus cargos
+--   1. Remove todas as políticas existentes de profiles, guardando antes uma
+--      cópia em backup_privado (protegida contra acesso não autorizado).
+--   2. Cria as duas políticas homologadas acima.
+--   3. Preserva os GRANTs por coluna (authenticated só tem UPDATE em nome,
+--      usuario e email). É o GRANT que impede a troca de cargo.
+--   4. Não toca em nenhuma linha de profiles: os quatro perfis e seus cargos
 --      (1 admin, 1 ccz, 2 comunicacao) ficam exatamente como estão.
---   5. NÃO toca em outras tabelas, no Storage nem no Auth. O servidor continua
---      operando com service_role, que ignora RLS e não é afetado por política.
+--   5. Não toca na trigger profiles_proteger_cargo, em outras tabelas, no
+--      Storage nem no Auth. O service_role continua operando normalmente.
 --
 -- SEGURANÇA DE EXECUÇÃO
 --   - Transacional: qualquer erro desfaz tudo (begin ... commit).
 --   - Idempotente: pode rodar quantas vezes for preciso.
---   - Antes de remover, guarda as políticas atuais numa tabela de histórico
---     em backup_privado, para poder recriá-las se necessário.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 begin;
@@ -63,6 +63,8 @@ $$;
 -- 1. HISTÓRICO DAS POLÍTICAS ATUAIS (antes de remover)
 -- ─────────────────────────────────────────────────────────────────────────────
 create schema if not exists backup_privado;
+
+-- O schema fica fora dos "Exposed schemas": não é alcançável pela API REST.
 revoke all on schema backup_privado from public, anon, authenticated;
 
 create table if not exists backup_privado.profiles_policies_antes_correcao (
@@ -80,9 +82,26 @@ select policyname, cmd, roles::text[], qual, with_check
   from pg_policies
  where schemaname = 'public' and tablename = 'profiles';
 
+-- Proteção da tabela de histórico, em quatro camadas:
+--   a) RLS ligada E forçada (vale até para o dono da tabela);
+--   b) nenhum privilégio para public/anon/authenticated;
+--   c) privilégio de tabela só para postgres e service_role (leitura);
+--   d) revogação do padrão para tabelas futuras do schema.
 alter table backup_privado.profiles_policies_antes_correcao enable row level security;
 alter table backup_privado.profiles_policies_antes_correcao force row level security;
-revoke all on backup_privado.profiles_policies_antes_correcao from public, anon, authenticated;
+revoke all on backup_privado.profiles_policies_antes_correcao
+  from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant select on backup_privado.profiles_policies_antes_correcao to service_role';
+  end if;
+end
+$$;
+
+alter default privileges in schema backup_privado
+  revoke all on tables from public, anon, authenticated;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 2. REMOVER AS POLÍTICAS ANTIGAS (todas as de profiles)
@@ -106,17 +125,16 @@ $$;
 -- ─────────────────────────────────────────────────────────────────────────────
 alter table public.profiles enable row level security;
 
--- Leitura: o site precisa mostrar nome/cargo de quem aparece publicamente.
--- A leitura de e-mail e da lista completa continua sendo feita pelo servidor
--- (service_role), que ignora RLS.
-create policy "profiles_leitura_publica"
+-- Cada pessoa logada lê apenas o próprio perfil.
+-- É exatamente a consulta que o painel faz depois do login.
+create policy profiles_select_proprio
   on public.profiles for select
-  to anon, authenticated
-  using (true);
+  to authenticated
+  using (id = auth.uid());
 
--- Atualização: cada pessoa logada só altera a PRÓPRIA linha.
--- USING escolhe a linha; WITH CHECK valida o conteúdo novo.
-create policy "profiles_update_proprio"
+-- Cada pessoa logada altera apenas a própria linha.
+-- USING escolhe a linha; WITH CHECK valida o conteúdo novo (explícito).
+create policy profiles_update_proprio
   on public.profiles for update
   to authenticated
   using (id = auth.uid())
@@ -125,8 +143,6 @@ create policy "profiles_update_proprio"
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 4. PRESERVAR AS RESTRIÇÕES POR COLUNA (conferência, não alteração)
 -- ─────────────────────────────────────────────────────────────────────────────
--- O que impede a troca de cargo é o GRANT por coluna, que já está correto em
--- produção. Aqui só conferimos; se algo tiver escapado, corrigimos:
 do $$
 declare
   v_update_tabela int;
@@ -142,42 +158,68 @@ begin
     raise notice 'UPDATE de tabela removido de public/anon/authenticated.';
   end if;
 
-  -- garante o mínimo necessário para o login e a edição de dados pessoais
+  -- mínimo necessário: o painel lê o próprio perfil e edita dados pessoais
   execute 'grant select on public.profiles to authenticated';
   execute 'grant update (nome, usuario, email) on public.profiles to authenticated';
 end
 $$;
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- 5. NENHUMA LINHA DE profiles É TOCADA
+-- 5. NADA É FEITO COM AS LINHAS DE profiles NEM COM A TRIGGER
 -- ─────────────────────────────────────────────────────────────────────────────
--- Este arquivo não contém INSERT/UPDATE/DELETE em public.profiles.
--- Os quatro usuários e seus cargos permanecem iguais.
+-- Este arquivo não contém INSERT/UPDATE/DELETE em public.profiles e não
+-- altera profiles_proteger_cargo. Os quatro usuários e seus cargos permanecem.
 
 commit;
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- CONFERÊNCIA (execute depois, fora da transação)
 -- ═══════════════════════════════════════════════════════════════════════════
-select 'políticas em profiles' as etapa, policyname, cmd, roles::text, qual, with_check
+
+-- C1. Políticas em profiles — esperado exatamente estas duas:
+--     profiles_select_proprio  SELECT  {authenticated}  (id = auth.uid())
+--     profiles_update_proprio  UPDATE  {authenticated}  USING e WITH CHECK
+select 'C1 políticas' as etapa, policyname, cmd, roles::text,
+       coalesce(qual, '-') as using_expr, coalesce(with_check, '-') as with_check
   from pg_policies
  where schemaname = 'public' and tablename = 'profiles'
  order by cmd, policyname;
 
-select 'privilégios por coluna' as etapa, grantee, column_name, privilege_type
+-- C2. Privilégios por coluna — esperado UPDATE só em nome, usuario, email
+select 'C2 privilégios por coluna' as etapa, grantee, column_name, privilege_type
   from information_schema.column_privileges
  where table_schema = 'public' and table_name = 'profiles'
  order by grantee, column_name;
 
-select 'privilégio de tabela (esperado: nenhum UPDATE)' as etapa,
-       grantee, privilege_type
+-- C3. Privilégio de tabela — esperado: nenhuma linha
+select 'C3 privilégio de tabela' as etapa, grantee, privilege_type
   from information_schema.role_table_grants
  where table_schema = 'public' and table_name = 'profiles'
    and privilege_type in ('UPDATE', 'INSERT', 'DELETE')
  order by grantee, privilege_type;
 
-select 'usuários e cargos (esperado: 1 admin, 1 ccz, 2 comunicacao)' as etapa,
-       cargo, count(*) as total
+-- C4. Trigger de proteção do cargo continua ativa — esperado tgenabled = O
+select 'C4 trigger do cargo' as etapa, t.tgname, t.tgenabled
+  from pg_trigger t join pg_class c on c.oid = t.tgrelid
+ where c.relname = 'profiles' and not t.tgisinternal;
+
+-- C5. Usuários e cargos — esperado 1 admin, 1 ccz, 2 comunicacao
+select 'C5 usuários e cargos' as etapa, cargo, count(*) as total
   from public.profiles
  group by cargo
  order by cargo;
+
+-- C6. A tabela de histórico das políticas está protegida?
+--     Esperado: rls_ligada e rls_forcada = true e zero privilégios para
+--     public/anon/authenticated.
+select 'C6 proteção do histórico' as etapa,
+       c.relrowsecurity as rls_ligada,
+       c.relforcerowsecurity as rls_forcada,
+       (select count(*)
+          from information_schema.role_table_grants
+         where table_schema = 'backup_privado'
+           and table_name = 'profiles_policies_antes_correcao'
+           and grantee in ('anon', 'authenticated', 'PUBLIC')) as privilegios_indevidos
+  from pg_class c
+ where c.relnamespace = 'backup_privado'::regnamespace
+   and c.relname = 'profiles_policies_antes_correcao';
