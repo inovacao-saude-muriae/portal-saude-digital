@@ -1,6 +1,6 @@
 # Plano de publicação — adoção do CCZ
 
-**Commit a publicar:** `dcde1e611d0a51d94b3a0737f82dfe33769b361a`
+**Commit a publicar:** `248a886` (HEAD de `main`, inclui `dcde1e6` e `6eb5dab`)
 **Base remota atual:** `15de82e` (`main`) — 3 commits à frente, ainda sem push
 **Repositório:** github.com/inovacao-saude-muriae/portal-saude-digital
 
@@ -62,7 +62,7 @@ git push origin main
 ### Passo 4 — Deploy
 
 1. Painel da hospedagem → **Deployments**.
-2. Confirmar que o deploy em execução é o do commit `dcde1e6`.
+2. Confirmar que o deploy em execução é o do commit `248a886`.
 3. Aguardar o status **Ready / Published**.
 4. Se o deploy não disparar sozinho, usar **Redeploy** na branch `main`.
 
@@ -83,7 +83,7 @@ Mínimo indispensável:
 Ordem inversa, para o código e o banco não ficarem descasados:
 
 1. **Deploy**: painel da hospedagem → *Deployments* → promover a versão anterior
-   (a que estava no ar antes do `dcde1e6`).
+   (a que estava no ar antes do `248a886`).
 2. **Banco**: rodar `supabase/supabase-adocao-status-rollback.sql` no SQL Editor.
    - move o histórico para `backup_privado`;
    - remove as colunas de status e os índices criados;
