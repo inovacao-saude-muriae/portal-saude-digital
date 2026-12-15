@@ -355,6 +355,18 @@ declare
   v_usuario_nome    text;
   v_historico_id    bigint;
 begin
+  -- AUTORIZAÇÃO — a identidade vem SEMPRE da sessão (auth.uid()), nunca do
+  -- corpo da requisição.
+  --
+  -- current_user/session_user NÃO são usados como prova de autorização:
+  -- qualquer um pode executar SET ROLE ou SET SESSION AUTHORIZATION dentro da
+  -- própria conexão. O role só serve para REGISTRAR a origem da chamada
+  -- ('admin' quando há sessão, 'servidor' quando não há).
+  --
+  -- Consequência assumida: chamada sem JWT de usuário é recusada — inclusive a
+  -- do portal com a chave de serviço. O portal já valida o funcionário e o
+  -- cargo em src/lib/authAdmin.js (auth.getUser + profiles.cargo) e envia o
+  -- JWT do funcionário; a função confere de novo no banco.
   if v_usuario_id is null then
     return jsonb_build_object('ok', false, 'codigo', 'NAO_AUTENTICADO',
                               'mensagem', 'Sessão não identificada.');
