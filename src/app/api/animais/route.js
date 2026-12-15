@@ -63,6 +63,10 @@ export async function GET(request) {
     let cliente = supabase
     let filtroStatus = STATUS_DISPONIVEL
     let campos = CAMPOS_PUBLICOS
+    // A chave pública só tem SELECT nas colunas da lista CAMPOS_PUBLICOS.
+    // Filtrar por status_adocao (coluna interna) com essa chave dá
+    // "permission denied": o filtro é aplicado no servidor.
+    let filtrarNoServidor = false
 
     if (querAdministrativo) {
       const { usuario, erro } = await exigirAdministrador(request)
@@ -75,6 +79,11 @@ export async function GET(request) {
           ? statusSolicitado
           : null
       console.info(`GET animais (admin) por ${usuario.nome}`)
+    } else {
+      // Visita: o portal mostra apenas os disponíveis. A RLS e o GRANT não
+      // deixam a chave pública ler status_adocao, então buscamos os registros
+      // com a chave pública e descartamos os adotados no servidor.
+      filtrarNoServidor = true
     }
 
     if (!id) {
@@ -83,7 +92,7 @@ export async function GET(request) {
         .select(campos)
         .order('created_at', { ascending: false })
 
-      if (filtroStatus) consulta = consulta.eq('status_adocao', filtroStatus)
+      if (filtroStatus && !filtrarNoServidor) consulta = consulta.eq('status_adocao', filtroStatus)
 
       const { data: animais, error } = await consulta
 
@@ -92,11 +101,15 @@ export async function GET(request) {
         return respostaErro(500, 'Erro ao buscar animais', { error: error.message })
       }
 
-      const lista = (animais || []).map((a) => ({
-        ...a,
-        // Registros anteriores à migração não têm a coluna: são disponíveis.
-        status_adocao: a.status_adocao || STATUS_DISPONIVEL
-      }))
+      const lista = (animais || [])
+        // Na visita, o status não vem do banco (sem permissão de coluna):
+        // o filtro por status é aplicado aqui, no servidor.
+        .filter((a) => !filtrarNoServidor || !filtroStatus || (a.status_adocao || STATUS_DISPONIVEL) === filtroStatus)
+        .map((a) => ({
+          ...a,
+          // Registros anteriores à migração não têm a coluna: são disponíveis.
+          status_adocao: a.status_adocao || STATUS_DISPONIVEL
+        }))
 
       return NextResponse.json({ status: 'success', animais: lista })
     }
@@ -106,7 +119,7 @@ export async function GET(request) {
       .select(campos)
       .eq('id', id)
 
-    if (filtroStatus) consultaId = consultaId.eq('status_adocao', filtroStatus)
+    if (filtroStatus && !filtrarNoServidor) consultaId = consultaId.eq('status_adocao', filtroStatus)
 
     const { data: animal, error } = await consultaId.maybeSingle()
 
@@ -116,6 +129,11 @@ export async function GET(request) {
     }
 
     if (animal && !animal.status_adocao) animal.status_adocao = STATUS_DISPONIVEL
+
+    // Visita: animal adotado não aparece no portal público (404, como antes).
+    if (animal && filtrarNoServidor && filtroStatus && animal.status_adocao !== filtroStatus) {
+      return respostaErro(404, 'Animal não encontrado ou indisponível para adoção.')
+    }
 
     if (!animal) {
       // Adotado não é "erro de servidor": é registro fora do portal público.
